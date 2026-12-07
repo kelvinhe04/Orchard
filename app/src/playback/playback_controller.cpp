@@ -227,9 +227,15 @@ PlaybackController::PlaybackController(YouTubeProvider *provider,
           });
   if (home) {
     applyMasterVolume();
-    connect(home, &HomeController::volumeChanged, this, [this] {
+    // System media and integrations only need the settled volume.
+    auto *mediaRefresh = new QTimer(this);
+    mediaRefresh->setSingleShot(true);
+    mediaRefresh->setInterval(150);
+    connect(mediaRefresh, &QTimer::timeout, this, &PlaybackController::updateSystemMedia);
+    connect(home, &HomeController::volumeChanged, this, [this, mediaRefresh] {
       applyMasterVolume();
-      updateSystemMedia();
+      if (!mediaRefresh->isActive())
+        mediaRefresh->start();
     });
   }
   auto maybePrepareAndRestore = [this] {

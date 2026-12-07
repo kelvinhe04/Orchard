@@ -110,8 +110,11 @@ void AudioPipeline::setActiveTrackId(const QString &trackId) {
 
 void AudioPipeline::setMasterVolume(double volume) {
   m_masterVolume = volume;
-  if (m_sink)
-    m_sink->setVolume(m_masterVolume);
+  // Before the first write there is nothing to glide from.
+  if (m_primed && m_sinkDevice)
+    m_volumeRamp.setTarget(float(volume));
+  else
+    m_volumeRamp.reset(float(volume));
 }
 
 void AudioPipeline::setPlaying(bool playing) {
@@ -157,7 +160,9 @@ void AudioPipeline::rebuildSink() {
   m_sink->setBufferSize(m_format.bytesForFrames(kSinkFrames));
   OutputHealth::sinkBufferMs = int(m_sink->bufferSize() / kFrameBytes * 1000 / kSampleRate);
   m_primed = false;
-  m_sink->setVolume(m_masterVolume);
+  // Gain is applied per frame in flushPending.
+  m_sink->setVolume(1.0);
+  m_volumeRamp.reset(float(m_masterVolume));
   startSink();
 }
 
@@ -230,8 +235,9 @@ void AudioPipeline::flush() {
   if (m_sink) {
     m_sink->reset();
     startSink();
-    m_sink->setVolume(m_masterVolume);
+    m_sink->setVolume(1.0);
   }
+  m_volumeRamp.reset(float(m_masterVolume));
   orchard_audio_engine_reset(m_engine);
 }
 
@@ -472,8 +478,22 @@ void AudioPipeline::flushPending() {
     const qsizetype free = m_sink->bytesFree();
     if (free <= 0)
       break;
-    const qsizetype amount = std::min(free, m_pending.size());
-    const qint64 written = m_sinkDevice->write(m_pending.constData(), amount);
+    // Whole frames only, so every sample gets its ramp gain.
+    const qsizetype amount = std::min(free, m_pending.size()) / kFrameBytes * kFrameBytes;
+    if (amount <= 0)
+      break;
+    const char *data = m_pending.constData();
+    const VolumeRamp before = m_volumeRamp;
+    if (!m_volumeRamp.isUnity()) {
+      m_scaled = m_pending.left(amount);
+      m_volumeRamp.apply(reinterpret_cast<float *>(m_scaled.data()), amount / kFrameBytes, kChannels);
+      data = m_scaled.constData();
+    }
+    const qint64 written = m_sinkDevice->write(data, amount);
+    if (written < amount) {
+      m_volumeRamp = before;
+      m_volumeRamp.apply(nullptr, std::max<qint64>(0, written) / kFrameBytes, kChannels);
+    }
     if (written <= 0)
       break;
     m_pending.remove(0, written);

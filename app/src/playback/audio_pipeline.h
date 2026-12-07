@@ -21,6 +21,7 @@
 
 #include "binaural_renderer.h"
 #include "orchard_core.h"
+#include "volume_ramp.h"
 
 #include <QAudioDevice>
 #include <QAudioFormat>
@@ -147,6 +148,8 @@ private:
   bool m_primed{false};
   bool m_playing{false};
   double m_masterVolume{1.0};
+  VolumeRamp m_volumeRamp;
+  QByteArray m_scaled;
   QTimer m_flushTimer{this};
   QTimer m_meterTimer{this};
   QTimer m_sinkRetryTimer{this};

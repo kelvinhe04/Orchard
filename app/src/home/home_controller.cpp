@@ -49,6 +49,9 @@ HomeController::HomeController(YouTubeCatalog *catalog, AuthManager *auth,
   settings.beginGroup(QStringLiteral("playback"));
   m_volume = qBound(
       0.0, settings.value(QStringLiteral("volume"), 1.0).toDouble(), 1.0);
+  m_volumeSaveTimer.setSingleShot(true);
+  m_volumeSaveTimer.setInterval(400);
+  connect(&m_volumeSaveTimer, &QTimer::timeout, this, &HomeController::saveVolume);
 
   connect(m_catalog, &YouTubeCatalog::playlistsReady, this,
           [this](quint64 requestId, const QJsonArray &playlists) {
@@ -285,11 +288,20 @@ void HomeController::setVolume(double volume) {
     return;
 
   m_volume = bounded;
+  m_volumeSaveTimer.start();
+  emit volumeChanged();
+}
+
+HomeController::~HomeController() {
+  if (m_volumeSaveTimer.isActive())
+    saveVolume();
+}
+
+void HomeController::saveVolume() {
   QSettings settings;
   settings.beginGroup(QStringLiteral("playback"));
   settings.setValue(QStringLiteral("volume"), m_volume);
   settings.endGroup();
-  emit volumeChanged();
 }
 
 void HomeController::receiveHome(quint64 requestId, const QJsonObject &home) {

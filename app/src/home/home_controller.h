@@ -21,6 +21,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -49,6 +50,7 @@ class HomeController final : public QObject {
 public:
   explicit HomeController(YouTubeCatalog *catalog, AuthManager *auth,
                           QObject *parent = nullptr);
+  ~HomeController() override;
 
   [[nodiscard]] bool loading() const { return m_loading; }
   [[nodiscard]] QString errorMessage() const { return m_errorMessage; }
@@ -117,5 +119,9 @@ private:
   QString m_errorMessage;
   quint64 m_requestId{0};
   double m_volume{1.0};
+  // Coalesces slider drags into one settings write.
+  QTimer m_volumeSaveTimer;
   bool m_loading{false};
+
+  void saveVolume();
 };
